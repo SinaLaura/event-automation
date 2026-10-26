@@ -1,0 +1,35 @@
+# Every morning, email me if a new GO night is posted in the Heidelberger Spieletreff Meetup group.
+# You can also start it by hand on GitHub: Actions -> GO night watcher -> Run workflow
+name: GO night watcher
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # every day at 6:00 UTC (8:00 in Heidelberg in summer)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Look for new GO nights and send mail
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: python3 go-night-watcher/check_go_night.py
+
+      - name: Remember which events were mailed
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to save"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Remember mailed GO night"
+          git push
