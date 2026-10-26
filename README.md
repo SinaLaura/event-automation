@@ -4,7 +4,12 @@ Small personal automation scripts, one folder each.
 
 ## BennyGo
 
-Every morning a GitHub Action checks the Heidelberger Spieletreff Meetup group for an upcoming event with "GO night" in the title. If there is a new one, it emails the date and registration link. Events already mailed are remembered in `bennygo/seen.json`.
+Every morning a GitHub Action checks the Heidelberger Spieletreff Meetup group for upcoming events with "GO night" in the title. It emails me when:
+
+- **a new GO night is posted:** date, registration link, and what is different from the previous GO night (weekday, time, title, description);
+- **a GO night I was already mailed about changes:** what changed (date, time, title, description), plus a note if it is cancelled or no longer listed.
+
+Everything it remembers is in `bennygo/seen.json`. Nothing is sent when nothing changed.
 
 Setup: add three repository secrets under **Settings → Secrets and variables → Actions**:
 
