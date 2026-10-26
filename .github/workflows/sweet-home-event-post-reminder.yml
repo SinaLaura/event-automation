@@ -2,8 +2,8 @@
 # If none is posted, open an issue that tags you, so GitHub emails you once.
 # The issue links the last Sweet Home event (from Meetup's past events), so you can copy it.
 # When an event is posted again, the next run closes the issue by itself.
-# You can also start it by hand on GitHub: Actions -> Sweet Home reminder -> Run workflow
-name: Sweet Home reminder
+# You can also start it by hand on GitHub: Actions -> Sweet Home event post reminder -> Run workflow
+name: Sweet Home event post reminder
 
 on:
   schedule:
@@ -28,7 +28,7 @@ jobs:
         id: check
         run: |
           # 0 = an event is posted, 3 = none is posted, anything else = the check itself broke
-          python3 sweet-home-reminder/check_sweet_home.py && found=yes || code=$?
+          python3 sweet-home-event-post-reminder/check_sweet_home.py && found=yes || code=$?
           if [ "${found:-}" = yes ]; then echo "posted=yes" >> "$GITHUB_OUTPUT"
           elif [ "$code" = 3 ]; then echo "posted=no" >> "$GITHUB_OUTPUT"
           else exit "$code"; fi

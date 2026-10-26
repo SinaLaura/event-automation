@@ -7,7 +7,7 @@ It also emails again when an event it already mailed changes (date, time,
 title, description...), is cancelled, or disappears from the group.
 Everything it knows is kept in seen.json next to this script.
 
-Runs every day on GitHub (see .github/workflows/bennygo.yml).
+Runs every day on GitHub (see .github/workflows/bennygo-event-reminder.yml).
 To test it with a saved calendar, without sending or saving anything:  python check_go_night.py calendar.ics --dry-run
 
 Needs these environment variables to send mail (set them as repository secrets):
@@ -180,7 +180,7 @@ def main():
     if not parts:
         print("Nothing new")
         return
-    subject = "BennyGo: " + " / ".join(dict.fromkeys(subjects))
+    subject = "BennyGo event reminder: " + " / ".join(dict.fromkeys(subjects))
     body = "\n\n----\n\n".join(parts)
     print(subject + "\n\n" + body)
     if dry_run:

@@ -1,6 +1,6 @@
 # Every morning, email me if a new GO night is posted in the Heidelberger Spieletreff Meetup group.
-# You can also start it by hand on GitHub: Actions -> BennyGo -> Run workflow
-name: BennyGo
+# You can also start it by hand on GitHub: Actions -> BennyGo event reminder -> Run workflow
+name: BennyGo event reminder
 
 on:
   schedule:
@@ -21,7 +21,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
-        run: python3 bennygo/check_go_night.py
+        run: python3 bennygo-event-reminder/check_go_night.py
 
       - name: Remember which events were mailed
         run: |

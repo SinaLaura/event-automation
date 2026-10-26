@@ -4,7 +4,7 @@ Heidelberg Events Meetup calendar.
 
 If there is none, it looks up the last Sweet Home event on Meetup's
 past events page (to copy it), and exits with code 3, so the workflow
-sends a reminder (see .github/workflows/sweet-home-reminder.yml).
+sends a reminder (see .github/workflows/sweet-home-event-post-reminder.yml).
 
 To test it with saved files:  python check_sweet_home.py [calendar.ics] [past-events.html]
 """

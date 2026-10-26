@@ -2,18 +2,18 @@
 
 Small personal automation scripts, one folder each.
 
-## BennyGo
+## BennyGo event reminder
 
 Every morning a GitHub Action checks the Heidelberger Spieletreff Meetup group for upcoming events with "GO night" in the title. It emails me when:
 
 - **a new GO night is posted:** date, registration link, and what is different from the previous GO night (weekday, time, title, description);
 - **a GO night I was already mailed about changes:** what changed (date, time, title, description), plus a note if it is cancelled or no longer listed.
 
-Everything it remembers is in `bennygo/seen.json`. When nothing is new or changed, no mail is sent.
+Everything it remembers is in `bennygo-event-reminder/seen.json`. When nothing is new or changed, no mail is sent.
 
 ### What the mails look like
 
-A new GO night (subject `BennyGo: new GO night`):
+A new GO night (subject `BennyGo event reminder: new GO night`):
 
 ```
 NEW: GO night Dec
@@ -32,7 +32,7 @@ Compared with the previous GO night (Friday, 05 November 2027):
 - The comparison covers title, weekday, start and end time, and description, so a month in the title shows up as a change.
 - Several new events on the same day go into one mail, separated by `----`.
 
-A change to an event I was already mailed about (subject `BennyGo: GO night updated`, `cancelled` or `removed`):
+A change to an event I was already mailed about (subject `BennyGo event reminder: GO night updated`, `cancelled` or `removed`):
 
 ```
 UPDATED: GO night Nov
@@ -51,10 +51,10 @@ Setup: add three repository secrets under **Settings â†’ Secrets and variables â
 - `SMTP_PASSWORD`: a Gmail [app password](https://myaccount.google.com/apppasswords) (needs 2-step verification on)
 - `MAIL_TO`: where the mail should go (can be the same address)
 
-Test run without sending mail: `python3 bennygo/check_go_night.py --dry-run`
+Test run without sending mail: `python3 bennygo-event-reminder/check_go_night.py --dry-run`
 
-## sweet-home-reminder
+## Sweet Home event post reminder
 
 Every morning a GitHub Action checks whether an upcoming "Sweet Home" event is posted in the Heidelberg Events Meetup group. If none is, it opens an issue that tags me (so GitHub sends one email) with a link to the last Sweet Home event to copy. The issue closes by itself once the next event is on Meetup.
 
-No secrets needed: it uses the built-in GitHub token. Test run without GitHub: `python3 sweet-home-reminder/check_sweet_home.py` (exit code 0 = an event is posted, 3 = none).
+No secrets needed: it uses the built-in GitHub token. Test run without GitHub: `python3 sweet-home-event-post-reminder/check_sweet_home.py` (exit code 0 = an event is posted, 3 = none).
