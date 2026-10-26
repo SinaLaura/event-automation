@@ -1,0 +1,58 @@
+# Every morning, check that the next Sweet Home evening is posted on Meetup.
+# If none is posted, open an issue that tags you, so GitHub emails you once.
+# The issue links the last Sweet Home event (from Meetup's past events), so you can copy it.
+# When an event is posted again, the next run closes the issue by itself.
+# You can also start it by hand on GitHub: Actions -> Sweet Home reminder -> Run workflow
+name: Sweet Home reminder
+
+on:
+  schedule:
+    - cron: "15 6 * * *" # every day at 6:15 UTC (8:15 in Heidelberg in summer)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write # to open and close the reminder
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_TITLE: Post the next Sweet Home event
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Look for the next Sweet Home event on Meetup
+        id: check
+        run: |
+          # 0 = an event is posted, 3 = none is posted, anything else = the check itself broke
+          python3 sweet-home-reminder/check_sweet_home.py && found=yes || code=$?
+          if [ "${found:-}" = yes ]; then echo "posted=yes" >> "$GITHUB_OUTPUT"
+          elif [ "$code" = 3 ]; then echo "posted=no" >> "$GITHUB_OUTPUT"
+          else exit "$code"; fi
+
+      - name: Send a reminder or close the old one
+        env:
+          LAST_EVENT: ${{ steps.check.outputs.last_event }}
+        run: |
+          open=$(gh issue list --state open --json number,title \
+            --jq '.[] | select(.title == env.ISSUE_TITLE) | .number')
+          if [ "${{ steps.check.outputs.posted }}" = no ]; then
+            if [ -n "$open" ]; then
+              echo "Reminder #$open is already open"
+              exit 0
+            fi
+            body="@${{ github.repository_owner }} there is no upcoming Sweet Home event on [Heidelberg Events](https://www.meetup.com/heidelberg-events/events/) right now. Time to post the next one!"
+            body="$body
+
+          Last Sweet Home event, to copy: $LAST_EVENT
+
+          This issue closes by itself once the event is on Meetup."
+            gh issue create --title "$ISSUE_TITLE" --body "$body"
+          else
+            for n in $open; do
+              gh issue close "$n" --comment "The next Sweet Home event is posted. Thanks!"
+            done
+          fi
