@@ -2,7 +2,7 @@
 Looks for upcoming "GO night" events in the Heidelberger Spieletreff Meetup group
 and emails the registration link for each one it hasn't mentioned before.
 
-Runs every day on GitHub (see .github/workflows/go-night-watcher.yml).
+Runs every day on GitHub (see .github/workflows/bennygo.yml).
 To test it with a saved calendar, without sending mail:  python check_go_night.py calendar.ics --dry-run
 
 Needs these environment variables to send mail (set them as repository secrets):
@@ -58,7 +58,7 @@ def starts_at(event):
 
 def send_mail(events):
     message = EmailMessage()
-    message["Subject"] = "New GO night: " + ", ".join(e["SUMMARY"] for e in events)
+    message["Subject"] = "BennyGo: new GO night - " + ", ".join(e["SUMMARY"] for e in events)
     message["From"] = os.environ["SMTP_USER"]
     message["To"] = os.environ["MAIL_TO"]
     message.set_content("\n\n".join(
