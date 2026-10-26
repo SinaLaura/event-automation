@@ -8,7 +8,7 @@ Every morning a GitHub Action checks the Heidelberger Spieletreff Meetup group f
 
 What it has already mailed is remembered in `bennygo-event-reminder/seen.json`.
 
-Setup: add three repository secrets under **Settings → Secrets and variables → Actions**:
+Uses these repository secrets (Settings → Secrets and variables → Actions):
 
 - `SMTP_USER`: the Gmail address to send from
 - `SMTP_PASSWORD`: a Gmail [app password](https://myaccount.google.com/apppasswords) (needs 2-step verification on)
