@@ -25,11 +25,13 @@ jobs:
 
       - name: Remember which events were mailed
         run: |
-          if git diff --quiet; then
+          # seen.json is new on the first run, so look at untracked files too (git diff would miss it)
+          if [ -z "$(git status --porcelain)" ]; then
             echo "Nothing to save"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Remember mailed GO night"
+          git add bennygo-event-reminder/seen.json
+          git commit -m "Remember mailed GO night"
           git push
