@@ -1,0 +1,31 @@
+# Runs the checks on every pull request and on every push to main, so a PR shows a green tick (or a red cross)
+# before it is merged. Only the theater sync has tests; the other scripts are at least checked to compile.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: # the bots' own commits only save what they remember
+      - "theater-calendar-sync/state.json"
+      - "bennygo-event-reminder/seen.json"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: All scripts compile
+        run: python3 -m py_compile theater-calendar-sync/*.py bennygo-event-reminder/*.py sweet-home-event-post-reminder/*.py
+
+      - name: Theater sync tests (deprecation warnings count as errors)
+        run: python3 -W error::DeprecationWarning -m unittest discover -s theater-calendar-sync/tests -v
