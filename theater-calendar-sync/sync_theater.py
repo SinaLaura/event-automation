@@ -1,16 +1,29 @@
 """
-Keeps the Theater Heidelberg programme "for an international audience" in sync with a Google calendar.
+Keeps the Theater Heidelberg programme "for an international audience", and its concerts, in sync with a
+Google calendar.
 
-Once a week (see .github/workflows/theater-calendar-sync.yml) it reads the filtered calendar page of
-https://www.theaterheidelberg.de, groups the performances by production and makes sure each
-production has ONE calendar entry:
+Once a week (see .github/workflows/theater-calendar-sync.yml) it reads two filtered calendar pages of
+https://www.theaterheidelberg.de: "For an international audience" and "Concerts". Concerts are rarely labelled
+for an international audience, but most need no language, so they are read from their own filter.
+It groups the performances by production and makes sure each production has ONE calendar entry:
 
   - the entry sits on the first date of the production
-  - its description has the play's description, all further dates and the link to the production page
+  - its description has the play's description, the "Info" box of the production page (language, duration,
+    age recommendation ...), all further dates and the link to the production page
   - a production that is not in the calendar yet is added
   - a production that is already in the calendar is updated when dates are added, moved or cancelled
 
+Left out: events for children, families or young people (labelled "For children and families", recommended for
+under 14-year-olds, or "for young people" / "Family Concert" in the title or subtitle)
+and events shorter than 45 minutes.
+
+New entries are only made once their first date is at most 2 months ahead, so a new season arrives a few
+entries per week instead of all at once (and the guests get a few invitations per week). Entries that exist
+are kept up to date however far ahead they are.
+
 It never deletes anything. If you delete an entry yourself, it is not added again.
+If you move an entry to a later performance yourself, the performances you passed over are remembered as
+skipped: the entry stays on your date, and only moves again to a performance added later that comes earlier.
 Entries made by the earlier import (theater-heidelberg.ics) are recognised by the production link in
 their description and taken over; on that first take-over only the title and description are changed.
 
@@ -51,7 +64,16 @@ from zoneinfo import ZoneInfo
 
 BASE_URL = "https://www.theaterheidelberg.de"
 LISTING_URL = BASE_URL + "/en/kalender?f[]=24036"  # the site's filter "For an international audience"
+CONCERTS_URL = BASE_URL + "/en/kalender?f[]=23845"  # the site's filter "Concerts"
 AUDIENCE_LABEL = "for an international audience"
+CHILDREN_LABEL = "for children and families"
+ADULT_AGE = 14  # an age recommendation below this means the event is made for children or young people
+# Title or subtitle says who it is made for ("Concert for Young People 1", "Family Concert 2"). Only "for ..." counts:
+# "with the children's and youth choir" names who sings, not who it is for.
+YOUNG_AUDIENCE = re.compile(r"\bfor (young people|young audiences?|children|families|kids|tiny ears)\b"
+                            r"|\b(family|children's|youth) concerts?\b", re.IGNORECASE)
+MIN_MINUTES = 45  # shorter events are left out
+MONTHS_AHEAD = 2  # new entries only for productions whose first date is at most this far ahead
 STATE_FILE = Path(__file__).resolve().parent / "state.json"
 TIMEZONE = ZoneInfo("Europe/Berlin")
 TIMEZONE_NAME = "Europe/Berlin"
@@ -66,6 +88,8 @@ KNOWN_LOCATIONS = {
     "Zwinger, Bühne 1": "Zwinger, Bühne 1, " + THEATER_ADDRESS,
     "Karlstorbahnhof": "Karlstorbahnhof, Am Karlstor 1, 69117 Heidelberg",
 }
+CONCERT_HALL = "Konzerthaus Stadthalle Heidelberg"
+CONCERT_HALL_ADDRESS = "Neckarstaden 24, 69117 Heidelberg"
 
 
 # ----------------------------------------------------------------------------------------------
@@ -160,6 +184,7 @@ class Item:
     href: str
     subtitle: str
     genre: str
+    labels: list[str]  # e.g. "For an international audience", "For children and families"
     festival: str
     info: str
     remark: str  # about tickets, e.g. "Ticket sales start later"
@@ -167,6 +192,22 @@ class Item:
     premiere: bool
     cancelled: bool
     international: bool
+
+    @property
+    def concert(self) -> bool:
+        return self.genre.lower().startswith("concert")
+
+    @property
+    def age(self) -> int | None:
+        """Age recommendation, from the genre label "Concert (4+)"."""
+        found = re.search(r"\((\d+)\+\)", self.genre)
+        return int(found.group(1)) if found else None
+
+    @property
+    def for_children(self) -> bool:
+        return (any(label.lower() == CHILDREN_LABEL for label in self.labels)
+                or (self.age is not None and self.age < ADULT_AGE)
+                or bool(YOUNG_AUDIENCE.search(self.title.replace("’", "'") + " / " + self.subtitle.replace("’", "'"))))
 
     @property
     def pid(self) -> str:
@@ -235,7 +276,9 @@ def parse_item(node: Node, day: date) -> Item:
         title=title,
         href=title_link.attrs["href"],
         subtitle=(node.find(cls="calendar-item__subtitle") or Node("x", {})).text(),
-        genre=next((readable_genre(h) for h in highlights if re.search(r"\(\d+\+\)", h)), ""),
+        # "Dance (15+)"; concerts without an age recommendation are just "Concert"
+        genre=next((readable_genre(h) for h in highlights if re.search(r"\(\d+\+\)", h) or h.lower() == "concert"), ""),
+        labels=labels,
         festival=(node.find(cls="calendar-item__festival") or Node("x", {})).text().title(),
         info=info_lines(info_box),
         remark=ticket_remark(node.find(cls="activity-ticket")),
@@ -254,8 +297,32 @@ def parse_listing(html_text: str) -> list[Item]:
     return items
 
 
-def parse_program_page(html_text: str) -> tuple[list[str], int | None]:
-    """Description paragraphs of a production page, and its running time in minutes if the page names one."""
+@dataclass
+class ProgramPage:
+    """What the script takes from a production page."""
+    paragraphs: list[str]  # the description of the play
+    minutes: int | None  # running time, if the page names one
+    info: list[str]  # the "Info" box: "in German without surtitles", "Duration: 30 mins.", ...
+
+
+def info_box(root: Node) -> list[str]:
+    """The lines of the "Info" box under the description: free notes first, then "Location: ...", "Duration: ..."."""
+    box = root.find(cls="block-productioninfo__item")
+    if box is None:
+        return []
+    lines = []
+    for child in box.walk():
+        if child.tag == "p" and not child.find("p") and child.text():
+            lines.append(child.text())
+        elif child.tag == "dt" and child.text():
+            value = child.parent.find("dd")
+            name = child.text()
+            lines.append(f"{name.capitalize() if name.isupper() and value else name}: {value.text()}" if value else name)
+    return lines
+
+
+def parse_program_page(html_text: str) -> ProgramPage:
+    """Description, running time and info box of a production page."""
     root = parse_html(html_text)
     block = root.find(cls="block-text")
     paragraphs = [p.text() for p in block.find_all("p") if p.text()] if block else []
@@ -269,7 +336,7 @@ def parse_program_page(html_text: str) -> tuple[list[str], int | None]:
         duration = int(hours.group(1)) * 60 + int(hours.group(2) or 0)
     else:
         duration = int(minutes.group(1)) if minutes else None
-    return paragraphs, duration
+    return ProgramPage(paragraphs, duration, info_box(root))
 
 
 # ----------------------------------------------------------------------------------------------
@@ -289,10 +356,16 @@ class Production:
         return BASE_URL + self.href
 
 
+def wanted(item: Item) -> bool:
+    return (item.international or item.concert) and not item.cancelled and not item.for_children
+
+
 def group_productions(items: list[Item]) -> list[Production]:
     groups: dict[str, list[Item]] = {}
+    seen = set()  # a concert for an international audience is on both pages
     for item in items:
-        if item.international and not item.cancelled:
+        if wanted(item) and (item.key, item.begins) not in seen:
+            seen.add((item.key, item.begins))
             groups.setdefault(item.key, []).append(item)
     productions = []
     for key, members in groups.items():
@@ -308,6 +381,8 @@ def short_stage(stage: str) -> str:
 def location_of(stage: str) -> str:
     if stage in KNOWN_LOCATIONS:
         return KNOWN_LOCATIONS[stage]
+    if stage.startswith(CONCERT_HALL):
+        return f"{stage}, {CONCERT_HALL_ADDRESS}"
     if stage.startswith("Theater Heidelberg, "):
         return f"{short_stage(stage)}, {THEATER_ADDRESS}"
     return f"{stage}, Heidelberg"
@@ -322,8 +397,8 @@ def date_line(item: Item) -> str:
     return text + (" · " + " · ".join(notes) if notes else "")
 
 
-def build_description(prod: Production, paragraphs: list[str] | None, anchor: datetime) -> str:
-    """Description for the entry that sits at `anchor`: play description, this date, all other dates, links."""
+def build_description(prod: Production, page: ProgramPage | None, anchor: datetime) -> str:
+    """Description for the entry that sits at `anchor`: play description, info box, this date, other dates, links."""
     first = prod.items[0]
     # The performance the entry sits on is found by its day, so a time you changed by hand does not matter
     same_day = [i for i in prod.items if i.day == anchor.date()]
@@ -331,9 +406,11 @@ def build_description(prod: Production, paragraphs: list[str] | None, anchor: da
     others = [i for i in prod.items if i is not here]
 
     lines = [first.subtitle] if first.subtitle else []
-    lines.append(" · ".join(x for x in (first.genre, short_stage(first.stage), first.festival) if x))
-    if paragraphs:
-        lines += ["", "\n\n".join(paragraphs)]
+    lines.append(" · ".join(x for x in (first.genre, *first.labels, short_stage(first.stage), first.festival) if x))
+    if page and page.paragraphs:
+        lines += ["", "\n\n".join(page.paragraphs)]
+    if page and page.info:
+        lines += ["", "Info"] + page.info
     if here:
         lines += ["", "This date: " + date_line(here)]
     if others:
@@ -344,8 +421,33 @@ def build_description(prod: Production, paragraphs: list[str] | None, anchor: da
     return "\n".join(lines)
 
 
-def slot_of(prod: Production, minutes: int | None) -> tuple[datetime, datetime]:
+def months_later(moment: datetime, months: int) -> datetime:
+    """Same day `months` later (the 31st becomes the last day of a shorter month)."""
+    month_index = moment.month - 1 + months
+    year, month = moment.year + month_index // 12, month_index % 12 + 1
+    for day in range(moment.day, 27, -1):
+        try:
+            return moment.replace(year=year, month=month, day=day)
+        except ValueError:
+            continue
+    return moment.replace(year=year, month=month, day=min(moment.day, 28))
+
+
+def too_short(prod: Production, minutes: int | None) -> bool:
+    """Shorter than MIN_MINUTES, by the listed end time or else the running time on the production page."""
     first = prod.items[0]
+    if first.end:
+        minutes = (datetime.combine(first.day, first.end) - first.begins).seconds // 60
+    return minutes is not None and minutes < MIN_MINUTES
+
+
+def iso(moment: datetime) -> str:
+    return f"{moment:%Y-%m-%dT%H:%M}"
+
+
+def slot_of(prod: Production, minutes: int | None, item: Item | None = None) -> tuple[datetime, datetime]:
+    """Start and end of a performance, the first one unless `item` is given."""
+    first = item or prod.items[0]
     start = first.begins
     if first.end:
         end = datetime.combine(first.day, first.end)
@@ -404,7 +506,7 @@ def find_adoptable(prod: Production, events: list[dict], claimed: set[str], prod
 
 
 def reconcile(prods, pages, cal, state, now, log):
-    """Compares the website with the calendar and creates / updates entries. `pages` maps pid -> (paragraphs, minutes)."""
+    """Compares the website with the calendar and creates / updates entries. `pages` maps pid -> ProgramPage."""
     known = cal.search_events()
     by_id = {e["id"]: e for e in known}
     by_key = {private_of(e)["theaterKey"]: e for e in known if private_of(e).get("theaterKey")}
@@ -416,6 +518,11 @@ def reconcile(prods, pages, cal, state, now, log):
         label = f"{prod.title} ({prod.items[0].day:%d.%m.%Y})"
         if record.get("dismissed"):
             log(f"- skipped, not wanted in the calendar: {label}")
+            continue
+        page = pages.get(prod.pid)
+        minutes = page.minutes if page else None
+        if too_short(prod, minutes):
+            log(f"- skipped, shorter than {MIN_MINUTES} minutes: {label}")
             continue
 
         event = None
@@ -433,13 +540,15 @@ def reconcile(prods, pages, cal, state, now, log):
         if event:
             claimed.add(event["id"])
 
-        paragraphs, minutes = pages.get(prod.pid, (None, None))
         start, end = slot_of(prod, minutes)
         slot = f"{start:%Y-%m-%dT%H:%M}/{end:%Y-%m-%dT%H:%M}"
 
         summary = prod.title + SUMMARY_SUFFIX + (" – Premiere" if prod.items[0].premiere else "")
+        if event is None and start > months_later(now, MONTHS_AHEAD):
+            log(f"- not yet, more than {MONTHS_AHEAD} months ahead: {label}")
+            continue
         if event is None:
-            description = build_description(prod, paragraphs, start)
+            description = build_description(prod, page, start)
             created = cal.insert_event({
                 "summary": summary,
                 "location": location_of(prod.items[0].stage),
@@ -450,7 +559,8 @@ def reconcile(prods, pages, cal, state, now, log):
                 "extendedProperties": {"private": {"theaterKey": prod.key, "theaterSync": "1"}},
                 **({"attendees": guests} if (guests := invitees()) else {}),
             })
-            records[prod.key] = {"event_id": created["id"], "slot": slot, "desc_hash": digest(description)}
+            records[prod.key] = {"event_id": created["id"], "slot": slot, "at": slot, "desc_hash": digest(description),
+                                 "listed": [iso(i.begins) for i in prod.items]}
             log(f"+ added: {label}, {len(prod.items)} date(s)")
             continue
 
@@ -459,24 +569,56 @@ def reconcile(prods, pages, cal, state, now, log):
         calendar_start = local_time(event.get("start", {}))
         calendar_end = local_time(event.get("end", {}))
 
-        # The first listed performance moved, or an earlier one appeared: move the entry along,
-        # unless it already took place (then it stays where it was)
-        anchor = calendar_start or start
-        if not adopted and record.get("slot") != slot and calendar_start and calendar_start > now:
-            patch["start"] = {"dateTime": start.isoformat(), "timeZone": TIMEZONE_NAME}
-            patch["end"] = {"dateTime": end.isoformat(), "timeZone": TIMEZONE_NAME}
-            anchor = start
-            notes.append(f"moved to {start:%d.%m.%Y %H:%M}")
-        elif adopted and (calendar_start, calendar_end) != (start, end):
-            notes.append(f"calendar has {calendar_start:%d.%m.%Y %H:%M}–{calendar_end:%H:%M} but the website says "
-                         f"{start:%d.%m.%Y %H:%M}–{end:%H:%M}; left as it is" if calendar_start and calendar_end
-                         else "calendar entry is an all-day entry; left as it is")
+        # Where the entry should sit: the first listed performance you have not skipped.
+        # "slot" in the state is where the entry was last seen in the calendar, "at" the performance it is meant for.
+        # If the entry is somewhere else now, you moved it yourself, e.g. from the 1st to the 7th because the 1st does
+        # not suit you: the performances you passed over (the 1st) are remembered as skipped. A performance added later
+        # (the 6th) was never skipped, so the entry moves there. An entry that already took place is never moved.
+        listed_now = [iso(i.begins) for i in prod.items]
+        known_before = set(record.get("listed", listed_now))
+        skipped = set(record.get("skipped", []))
+        placed = record.get("slot", "").split("/")[0]
+        moved_by_hand = bool(not adopted and calendar_start and placed and placed != iso(calendar_start))
+        at = record.get("at", record.get("slot", slot))
+        where = record.get("slot", slot)
+        if moved_by_hand:
+            where = f"{iso(calendar_start)}/{iso(calendar_end or calendar_start)}"
+            if placed[:10] != iso(calendar_start)[:10]:  # another day, not just another time on the same day
+                skipped |= {iso(i.begins) for i in prod.items
+                            if i.day < calendar_start.date() and iso(i.begins) in known_before}
+            chosen = next((i for i in prod.items if i.day == calendar_start.date()), None)
+            open_items = [i for i in prod.items if iso(i.begins) not in skipped]
+            if chosen or open_items:
+                at = "/".join(map(iso, slot_of(prod, minutes, chosen or open_items[0])))
+            notes.append(f"you moved it to {calendar_start:%d.%m.%Y %H:%M}" + (f", skipping {len(skipped)} date(s)" if skipped else ""))
 
-        if paragraphs is None:
+        open_items = [i for i in prod.items if iso(i.begins) not in skipped]
+        target = open_items[0] if open_items else None
+        anchor = calendar_start or start
+        if adopted:
+            at = where = slot
+            if (calendar_start, calendar_end) != (start, end):
+                notes.append(f"calendar has {calendar_start:%d.%m.%Y %H:%M}–{calendar_end:%H:%M} but the website says "
+                             f"{start:%d.%m.%Y %H:%M}–{end:%H:%M}; left as it is" if calendar_start and calendar_end
+                             else "calendar entry is an all-day entry; left as it is")
+        elif target and calendar_start and calendar_start > now:
+            target_start, target_end = slot_of(prod, minutes, target)
+            target_slot = f"{iso(target_start)}/{iso(target_end)}"
+            if target_slot != at:
+                patch["start"] = {"dateTime": target_start.isoformat(), "timeZone": TIMEZONE_NAME}
+                patch["end"] = {"dateTime": target_end.isoformat(), "timeZone": TIMEZONE_NAME}
+                anchor = target_start
+                at = where = target_slot
+                notes.append(f"moved to {target_start:%d.%m.%Y %H:%M}")
+        if (not patch.get("start") and calendar_start and calendar_start > now and not adopted
+                and not any(i.day == calendar_start.date() for i in prod.items)):
+            notes.append(f"the entry is on {calendar_start:%d.%m.%Y}, which is not listed on the website (any more)")
+
+        if page is None:
             notes.append("production page could not be read, description left as it is")
             description = None
         else:
-            description = build_description(prod, paragraphs, anchor)
+            description = build_description(prod, page, anchor)
             changed_on_site = record.get("desc_hash") != digest(description)
             if description != (event.get("description") or "") and (adopted or changed_on_site):
                 patch["description"] = description
@@ -494,15 +636,17 @@ def reconcile(prods, pages, cal, state, now, log):
 
         records[prod.key] = {
             "event_id": event["id"],
-            # a move that could not be applied (entry already took place) must not be remembered as done
-            "slot": slot if ("start" in patch or adopted or record.get("slot") == slot) else record.get("slot", slot),
+            "slot": where,
+            "at": at,
             "desc_hash": digest(description) if description is not None else record.get("desc_hash", ""),
+            "listed": listed_now,
+            **({"skipped": sorted(skipped)} if skipped else {}),
         }
 
     listed = {p.key for p in prods}
     for key, record in records.items():
         if key not in listed and record.get("event_id"):
-            log(f"- no longer on the website, entry left untouched: {key}")
+            log(f"- no longer on the website (or now left out), entry left untouched: {key}")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -555,7 +699,9 @@ class GoogleCalendar:
         return self._call("POST", self.base, json=body, params={"sendUpdates": "all"})
 
     def patch_event(self, event_id: str, body: dict) -> dict:
-        return self._call("PATCH", f"{self.base}/{urllib.parse.quote(event_id, safe='')}", json=body)
+        # sendUpdates=none: changed texts or dates update the guests' copy silently, without a mail
+        return self._call("PATCH", f"{self.base}/{urllib.parse.quote(event_id, safe='')}", json=body,
+                          params={"sendUpdates": "none"})
 
 
 class EmptyCalendar:
@@ -606,15 +752,16 @@ def load_state() -> dict:
     return json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.exists() else {"productions": {}}
 
 
-def read_listing(items_html: str) -> list[Item]:
+def read_listing(items_html: str, check=lambda item: item.international, label=AUDIENCE_LABEL) -> list[Item]:
+    """Performances on a filtered calendar page; `check` must hold for at least one, or the website has changed."""
     items = parse_listing(items_html)
     if not items:
         if "calendar-section" in items_html or "js-filter__item" in items_html:
             return []  # the page works, the season simply has nothing listed right now
         raise RuntimeError("This doesn't look like the theater's calendar page - did the website change?")
-    if not any(item.international for item in items):
+    if not any(check(item) for item in items):
         raise RuntimeError(f"{len(items)} performances found, but none labelled "
-                           f"'{AUDIENCE_LABEL}' - did the website change?")
+                           f"'{label}' - did the website change?")
     return items
 
 
@@ -622,6 +769,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dry-run", action="store_true", help="only report what would change")
     parser.add_argument("--listing-file", help="saved calendar page instead of loading it")
+    parser.add_argument("--concerts-file", help="saved concerts calendar page instead of loading it")
     parser.add_argument("--program-dir", help="folder with saved production pages named <id>.html")
     args = parser.parse_args(argv)
 
@@ -631,9 +779,14 @@ def main(argv=None) -> int:
         lines.append(message)
         print(message)
 
-    items = read_listing(Path(args.listing_file).read_text(encoding="utf-8") if args.listing_file else fetch(LISTING_URL))
-    prods = group_productions(items)
-    log(f"{len(items)} performances on the page, {len(prods)} productions for an international audience")
+    def page_text(path, url):
+        return Path(path).read_text(encoding="utf-8") if path else fetch(url)
+
+    items = read_listing(page_text(args.listing_file, LISTING_URL))
+    concerts = read_listing(page_text(args.concerts_file, CONCERTS_URL), lambda item: item.concert, "concert")
+    prods = group_productions(items + concerts)
+    log(f"{len(items)} performances for an international audience and {len(concerts)} concerts on the website, "
+        f"{len(prods)} productions without the ones for children")
 
     pages = {}
     for prod in prods:
