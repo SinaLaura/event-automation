@@ -16,6 +16,7 @@ import sync_theater as sync  # noqa: E402
 
 LISTING = (HERE / "listing_sample.html").read_text(encoding="utf-8")
 ORLANDO_PAGE = (HERE / "program_orlando.html").read_text(encoding="utf-8")
+CONCERT_PAGE = (HERE / "program_all_aboard.html").read_text(encoding="utf-8")  # a concert for children
 NOW = datetime(2026, 12, 3, 12, 0)
 
 
@@ -51,16 +52,18 @@ def productions(items=None):
 
 
 def pages_for(prods):
-    pages = {p.pid: (["About " + p.title + "."], None) for p in prods}
+    pages = {p.pid: sync.ProgramPage(["About " + p.title + "."], None, []) for p in prods}
     pages["22223"] = sync.parse_program_page(ORLANDO_PAGE)
     return pages
 
 
-def run(cal, state=None, prods=None, now=NOW):
+def run(cal, state=None, prods=None, now=NOW, months_ahead=24):
+    """The sample reaches into July 2027: most tests look at all of it, so they use a wide window."""
     state = state if state is not None else {"productions": {}}
     prods = prods if prods is not None else productions()
     messages = []
-    sync.reconcile(prods, pages_for(prods), cal, state, now, messages.append)
+    with mock.patch.object(sync, "MONTHS_AHEAD", months_ahead):
+        sync.reconcile(prods, pages_for(prods), cal, state, now, messages.append)
     return state, messages
 
 
@@ -92,7 +95,7 @@ class ParsingTest(unittest.TestCase):
         by_day = {(i.day, i.title): i for i in sync.parse_listing(LISTING)}
         schubert = by_day[(date(2027, 1, 29), "Mr. Schubert … a Winter’s Journey")]
         self.assertTrue(schubert.premiere)
-        self.assertEqual(schubert.genre, "Dance (12+)")
+        self.assertEqual(schubert.genre, "Dance (14+)")  # the real one is 12+; raised so it stays in the tests
         self.assertEqual(by_day[(date(2026, 12, 23), "Babel")].info, "18:45 Introduction · Christmas Special: 2 for 1")
         sneak = by_day[(date(2027, 2, 4), "Hausmarke Tanz – Sneak Preview")]
         self.assertEqual((sneak.stage, sneak.festival), ("Karlstorbahnhof", "Tanzbiennale Heidelberg"))
@@ -105,10 +108,38 @@ class ParsingTest(unittest.TestCase):
         self.assertTrue(by_day[(date(2027, 3, 4), "Romeo and Juliet")].cancelled)
 
     def test_program_page(self):
-        paragraphs, minutes = sync.parse_program_page(ORLANDO_PAGE)
-        self.assertEqual(len(paragraphs), 2)
-        self.assertTrue(paragraphs[0].startswith("Inspired by Virginia Woolf"))
-        self.assertEqual(minutes, 90)
+        page = sync.parse_program_page(ORLANDO_PAGE)
+        self.assertEqual(len(page.paragraphs), 2)
+        self.assertTrue(page.paragraphs[0].startswith("Inspired by Virginia Woolf"))
+        self.assertEqual(page.minutes, 90)
+        self.assertEqual(page.info, [])  # the saved page has no info box
+
+    def test_info_box(self):
+        page = sync.parse_program_page(CONCERT_PAGE)
+        self.assertEqual(page.info, ["in German without surtitles", "Location: Zwinger, Bühne 2", "Duration: 30 mins.",
+                                     "DATES 5./6. December 2026", "Age recommendation: 0+"])
+        self.assertEqual(page.minutes, 30)
+        self.assertTrue(page.paragraphs[0].startswith("»Full speed ahead!«"))
+
+    def test_labels_and_concerts(self):
+        orlando = sync.parse_listing(LISTING)[0]
+        self.assertIn("For an international audience", orlando.labels)
+        self.assertFalse(orlando.concert or orlando.for_children)
+        self.assertEqual(orlando.age, 15)
+        concert = replace(orlando, genre="Concert", labels=[], international=False)
+        self.assertTrue(concert.concert and not concert.for_children)
+        self.assertTrue(replace(concert, labels=["For children and families"]).for_children)
+        self.assertTrue(replace(concert, genre="Concert (10+)").for_children)  # school concerts carry no label
+        self.assertTrue(replace(concert, genre="Concert (12+)").for_children)
+        self.assertFalse(replace(concert, genre="Concert (14+)").for_children)
+
+    def test_advertised_for_young_people_or_families(self):
+        concert = replace(sync.parse_listing(LISTING)[0], genre="Concert", labels=[], international=False)
+        for subtitle in ("Concert for Young People 2: Shostakovitch", "Family Concert 3",
+                         "Funkelmusik 2 – Concert for tiny ears", "A play for children and families"):
+            self.assertTrue(replace(concert, subtitle=subtitle).for_children, subtitle)
+        for subtitle in ("Choral concert featuring the children’s and youth choir", "A concert for everyone"):
+            self.assertFalse(replace(concert, subtitle=subtitle).for_children, subtitle)
 
     def test_grouping_keeps_only_international_and_not_cancelled(self):
         keys = {p.key for p in productions()}
@@ -119,20 +150,35 @@ class ParsingTest(unittest.TestCase):
         orlando = next(p for p in productions() if p.pid == "22223")
         self.assertEqual([i.day for i in orlando.items], [date(2026, 12, 4), date(2026, 12, 30)])
 
+    def test_grouping_adds_concerts_but_not_for_children(self):
+        orlando = sync.parse_listing(LISTING)[0]
+        concert = replace(orlando, title="Festivo", href="/en/programm/22408-festivo", genre="Concert",
+                          labels=[], international=False)
+        kids = replace(concert, title="All Aboard!", href="/en/programm/22503-all-aboard", genre="Concert (0+)",
+                       labels=["For children and families"])
+        keys = {p.key for p in productions(sync.parse_listing(LISTING) + [concert, concert, kids])}
+        self.assertIn("22408|Festivo", keys)
+        self.assertNotIn("22503|All Aboard!", keys)
+        festivo = next(p for p in productions([concert, concert]))
+        self.assertEqual(len(festivo.items), 1)  # listed on both pages: counted once
+
     def test_page_checks(self):
         with self.assertRaises(RuntimeError):
             sync.read_listing("<html><body>Wartungsarbeiten</body></html>")
         self.assertEqual(sync.read_listing('<div class="filter"><button class="js-filter__item"></button></div>'), [])
+        with self.assertRaises(RuntimeError):  # concerts page that has no concerts on it
+            sync.read_listing(LISTING, lambda item: item.concert, "concert")
 
 
 class DescriptionTest(unittest.TestCase):
     def setUp(self):
         self.orlando = next(p for p in productions() if p.pid == "22223")
-        self.paragraphs, _ = sync.parse_program_page(ORLANDO_PAGE)
+        self.page = sync.parse_program_page(ORLANDO_PAGE)
 
     def test_has_play_description_dates_and_links(self):
-        text = sync.build_description(self.orlando, self.paragraphs, datetime(2026, 12, 4, 19, 30))
+        text = sync.build_description(self.orlando, self.page, datetime(2026, 12, 4, 19, 30))
         self.assertIn("Inspired by Virginia Woolf", text)
+        self.assertIn("Dance (15+) · World premiere · For an international audience · Marguerre-Saal", text)
         self.assertIn("This date: Fri 4 Dec 2026, 19:30–21:00 · 18:45 Introduction", text)
         self.assertIn("Other dates:\nWed 30 Dec 2026, 19:30–21:00", text)
         self.assertIn("Production page: https://www.theaterheidelberg.de/en/programm/22223-orlando", text)
@@ -141,10 +187,30 @@ class DescriptionTest(unittest.TestCase):
         self.assertNotIn("event=15826", text)
 
     def test_entry_that_already_took_place_lists_all_listed_dates(self):
-        text = sync.build_description(self.orlando, self.paragraphs, datetime(2026, 11, 7, 19, 30))
+        text = sync.build_description(self.orlando, self.page, datetime(2026, 11, 7, 19, 30))
         self.assertNotIn("This date", text)
         self.assertIn("Fri 4 Dec 2026", text)
         self.assertIn("Wed 30 Dec 2026", text)
+
+    def test_info_box_goes_into_the_description(self):
+        text = sync.build_description(self.orlando, sync.parse_program_page(CONCERT_PAGE), datetime(2026, 12, 4, 19, 30))
+        self.assertIn("Info\nin German without surtitles\nLocation: Zwinger, Bühne 2\nDuration: 30 mins.", text)
+
+    def test_too_short(self):
+        orlando = self.orlando  # 19:30-21:00 on the listing
+        self.assertFalse(sync.too_short(orlando, 30))  # the listed times win over the production page
+        short = sync.Production(orlando.key, orlando.pid, orlando.title, orlando.href,
+                                [replace(i, end=time(20, 0)) for i in orlando.items])
+        self.assertTrue(sync.too_short(short, None))
+        no_end = sync.Production(orlando.key, orlando.pid, orlando.title, orlando.href,
+                                 [replace(i, end=None) for i in orlando.items])
+        self.assertTrue(sync.too_short(no_end, 30))
+        self.assertFalse(sync.too_short(no_end, 45))
+        self.assertFalse(sync.too_short(no_end, None))  # unknown length: added
+
+    def test_concert_hall_address(self):
+        self.assertEqual(sync.location_of("Konzerthaus Stadthalle Heidelberg, Ballsaal"),
+                         "Konzerthaus Stadthalle Heidelberg, Ballsaal, Neckarstaden 24, 69117 Heidelberg")
 
     def test_end_time(self):
         innocence = next(p for p in productions() if p.pid == "22184")
@@ -248,6 +314,80 @@ class ReconcileTest(unittest.TestCase):
         self.assertIn("Wed 30 Dec 2026", body["description"])
         self.assertNotIn("This date", body["description"])
 
+    def move_orlando_by_hand(self, cal, day):
+        orlando = next(e for e in cal.events.values() if e["summary"].startswith("Orlando"))
+        orlando["start"]["dateTime"] = f"{day}T19:30:00"
+        orlando["end"]["dateTime"] = f"{day}T21:00:00"
+        return orlando
+
+    def test_entry_moved_by_hand_to_a_later_date_stays_there(self):
+        cal = FakeCalendar()
+        state, _ = run(cal)
+        orlando = self.move_orlando_by_hand(cal, "2026-12-30")  # not interested in 4 Dec, maybe in 30 Dec
+        cal.patched.clear()
+        run(cal, state)
+        self.assertTrue(all("start" not in body for _, body in cal.patched))
+        self.assertEqual(orlando["start"]["dateTime"], "2026-12-30T19:30:00")
+        self.assertIn("This date: Wed 30 Dec 2026", orlando["description"])
+        self.assertIn("Other dates:\nFri 4 Dec 2026", orlando["description"])
+        self.assertIn("event=15826", orlando["description"])  # tickets for 30 Dec
+        self.assertEqual(state["productions"]["22223|Orlando"]["skipped"], ["2026-12-04T19:30"])
+
+    def with_orlando_on(self, *days):
+        items = sync.parse_listing(LISTING)
+        first = next(i for i in items if i.title == "Orlando")
+        return productions(items + [replace(first, day=day) for day in days])
+
+    def test_new_date_before_the_one_i_moved_to_takes_the_entry(self):
+        # dates on the 4th and 30th; I move the entry to the 30th; then the 20th is added: the entry goes there
+        cal = FakeCalendar()
+        state, _ = run(cal)
+        orlando = self.move_orlando_by_hand(cal, "2026-12-30")
+        run(cal, state)
+        run(cal, state, self.with_orlando_on(date(2026, 12, 20), date(2027, 1, 8)))
+        self.assertEqual(orlando["start"]["dateTime"], "2026-12-20T19:30:00")
+        self.assertIn("This date: Sun 20 Dec 2026", orlando["description"])
+        self.assertIn("Wed 30 Dec 2026", orlando["description"])
+        self.assertIn("Fri 8 Jan 2027", orlando["description"])
+        cal.patched.clear()
+        run(cal, state, self.with_orlando_on(date(2026, 12, 20), date(2027, 1, 8)))
+        self.assertEqual(cal.patched, [])  # and it stays there, never back to the skipped 4th
+
+    def test_new_date_added_before_the_script_saw_my_move(self):
+        cal = FakeCalendar()
+        state, _ = run(cal)
+        orlando = self.move_orlando_by_hand(cal, "2026-12-30")
+        run(cal, state, self.with_orlando_on(date(2026, 12, 20)))  # the 20th is new: I could not have skipped it
+        self.assertEqual(orlando["start"]["dateTime"], "2026-12-20T19:30:00")
+
+    def test_a_later_date_does_not_move_the_entry(self):
+        cal = FakeCalendar()
+        state, _ = run(cal)
+        orlando = self.move_orlando_by_hand(cal, "2026-12-30")
+        run(cal, state)
+        run(cal, state, self.with_orlando_on(date(2027, 1, 8)))
+        self.assertEqual(orlando["start"]["dateTime"], "2026-12-30T19:30:00")
+
+    def test_original_date_passing_does_not_move_an_entry_moved_by_hand(self):
+        cal = FakeCalendar()
+        state, _ = run(cal)
+        self.move_orlando_by_hand(cal, "2026-12-30")
+        run(cal, state)
+        items = [i for i in sync.parse_listing(LISTING) if not (i.title == "Orlando" and i.day.day == 4)]
+        cal.patched.clear()
+        run(cal, state, productions(items), now=datetime(2026, 12, 10, 12, 0))
+        self.assertTrue(all("start" not in body for _, body in cal.patched))
+
+    def test_date_moved_to_is_cancelled_is_reported(self):
+        cal = FakeCalendar()
+        state, _ = run(cal)
+        orlando = self.move_orlando_by_hand(cal, "2026-12-30")
+        run(cal, state)
+        items = [i for i in sync.parse_listing(LISTING) if not (i.title == "Orlando" and i.day.day == 30)]
+        _, messages = run(cal, state, productions(items))
+        self.assertEqual(orlando["start"]["dateTime"], "2026-12-30T19:30:00")  # not back to the skipped 4th
+        self.assertTrue(any("on 30.12.2026, which is not listed" in m for m in messages))
+
     def test_deleted_entry_is_not_added_again(self):
         cal = FakeCalendar()
         state, _ = run(cal)
@@ -288,11 +428,58 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(cal.events["old-tanz"]["summary"], "In-House Dance (Theater Heidelberg)")  # the sample has no premiere date
         self.assertNotIn("start", dict(cal.patched)["old-tanz"])  # the time is never changed on take-over
 
+    def test_new_entries_only_two_months_ahead(self):
+        cal = FakeCalendar()
+        state, messages = run(cal, months_ahead=sync.MONTHS_AHEAD)  # now: 3 Dec 2026, so up to 3 Feb 2027
+        self.assertEqual(sorted(e["summary"].split(" (")[0] for e in cal.inserted),
+                         ["Babel", "Mr. Schubert … a Winter’s Journey", "Orlando"])
+        self.assertTrue(any("not yet, more than 2 months ahead: Innocence" in m for m in messages))
+        self.assertNotIn("22184|Innocence", state["productions"])  # not remembered: it comes later
+        run(cal, state, now=datetime(2027, 4, 1, 12, 0), months_ahead=sync.MONTHS_AHEAD)
+        self.assertIn("22184|Innocence", state["productions"])
+
+    def test_entries_that_exist_are_updated_however_far_ahead(self):
+        cal = FakeCalendar()
+        state, _ = run(cal)
+        items = sync.parse_listing(LISTING)
+        fibonacci = next(i for i in items if i.title == "Fibonacci")
+        items.append(replace(fibonacci, day=date(2027, 7, 1)))
+        run(cal, state, productions(items), months_ahead=sync.MONTHS_AHEAD)
+        self.assertIn("Thu 1 Jul 2027", cal.patched[0][1]["description"])
+
+    def test_months_later(self):
+        self.assertEqual(sync.months_later(datetime(2026, 12, 3, 12), 2), datetime(2027, 2, 3, 12))
+        self.assertEqual(sync.months_later(datetime(2026, 12, 31), 2), datetime(2027, 2, 28))
+
+    def test_short_production_is_skipped(self):
+        cal = FakeCalendar()
+        items = [replace(i, end=time(19, 50)) if i.title == "Babel" else i for i in sync.parse_listing(LISTING)]
+        _, messages = run(cal, prods=productions(items))
+        self.assertEqual(len(cal.inserted), 7)
+        self.assertTrue(any("shorter than 45 minutes: Babel" in m for m in messages))
+
     def test_unreadable_production_page_leaves_description_alone(self):
         cal = FakeCalendar([old_orlando_event()])
         prods = productions()
         sync.reconcile(prods, {}, cal, {"productions": {}}, NOW, lambda m: None)
         self.assertNotIn("description", cal.patched[0][1])
+
+
+class GoogleCalendarTest(unittest.TestCase):
+    def setUp(self):
+        self.cal = object.__new__(sync.GoogleCalendar)  # skips the login in __init__
+        self.cal.base = "https://example.invalid/events"
+        self.cal.session = mock.Mock()
+        self.cal.session.request.return_value.status_code = 200
+        self.cal.session.request.return_value.json.return_value = {"id": "x"}
+
+    def test_new_entries_invite_the_guests(self):
+        self.cal.insert_event({"summary": "Orlando"})
+        self.assertEqual(self.cal.session.request.call_args.kwargs["params"], {"sendUpdates": "all"})
+
+    def test_changes_send_no_mail(self):
+        self.cal.patch_event("abc", {"description": "new text"})
+        self.assertEqual(self.cal.session.request.call_args.kwargs["params"], {"sendUpdates": "none"})
 
 
 if __name__ == "__main__":
