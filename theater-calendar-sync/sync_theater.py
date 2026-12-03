@@ -44,7 +44,7 @@ import sys
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -529,7 +529,7 @@ class GoogleCalendar:
         return response.json()
 
     def search_events(self) -> list[dict]:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         window = {"timeMin": (now - timedelta(days=450)).strftime("%Y-%m-%dT00:00:00Z"),
                   "timeMax": (now + timedelta(days=900)).strftime("%Y-%m-%dT00:00:00Z"),
                   "maxResults": 250, "showDeleted": "false"}
