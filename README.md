@@ -24,9 +24,9 @@ No secrets needed. Test run: `python3 sweet-home-event-post-reminder/check_sweet
 
 ## Theater calendar sync
 
-Every Monday a GitHub Action reads the [Theater Heidelberg calendar](https://www.theaterheidelberg.de/de/kalender?f[]=24036) filtered to "For an international audience" and keeps my Google Calendar in sync. Each production gets one entry on its first date. The description has the play's description, all further dates and the link to the production page. New productions are added and a friend is invited. Entries I already have are updated when dates are added, moved or cancelled.
+Every Monday a GitHub Action reads the [Theater Heidelberg calendar](https://www.theaterheidelberg.de/en/kalender?f[]=24036) filtered to "For an international audience" and keeps my Google Calendar in sync. Each production gets one entry on its first date. The description has the play's description, all further dates and the link to the production page. New productions are added and a friend is invited. Entries I already have are updated when dates are added, moved or cancelled. Everything is read from the English version of the site, so titles and descriptions are in English.
 
-It never deletes anything. If I delete an entry myself, it is not added again. A production that should never be added is set to `"dismissed": true` in `theater-calendar-sync/state.json` (Babel and Europera 5 are, at the start). Entries made by an earlier import are recognised by the production link in their description; on that first take-over only the description changes.
+It never deletes anything. If I delete an entry myself, it is not added again. A production that should never be added is set to `"dismissed": true` in `theater-calendar-sync/state.json` (Europera 5 is, at the start). Entries made by an earlier import are recognised by the production link in their description; on that first take-over only the title (now English) and the description change. The old entries have German titles, so they are matched by the production link.
 
 What it remembers is kept in `theater-calendar-sync/state.json`.
 

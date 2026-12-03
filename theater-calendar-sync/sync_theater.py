@@ -12,7 +12,9 @@ production has ONE calendar entry:
 
 It never deletes anything. If you delete an entry yourself, it is not added again.
 Entries made by the earlier import (theater-heidelberg.ics) are recognised by the production link in
-their description and taken over; on that first take-over only the description is changed.
+their description and taken over; on that first take-over only the title and description are changed.
+
+Everything is read from the English version of the website, so titles and descriptions are in English.
 
 What it remembers is kept in state.json next to this script.
 
@@ -26,7 +28,7 @@ Run authorize_google.py once to get them (see README):
 
 Try it without changing anything:  python3 sync_theater.py --dry-run
 Offline, with saved pages:         python3 sync_theater.py --dry-run --listing-file listing.html --program-dir pages/
-                                   (pages/22223.html is the production page of /de/programm/22223-orlando)
+                                   (pages/22223.html is the production page of /en/programm/22223-orlando)
 """
 
 from __future__ import annotations
@@ -46,7 +48,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 BASE_URL = "https://www.theaterheidelberg.de"
-LISTING_URL = BASE_URL + "/de/kalender?f[]=24036"  # the site's filter "For an international audience"
+LISTING_URL = BASE_URL + "/en/kalender?f[]=24036"  # the site's filter "For an international audience"
 AUDIENCE_LABEL = "for an international audience"
 STATE_FILE = Path(__file__).resolve().parent / "state.json"
 TIMEZONE = ZoneInfo("Europe/Berlin")
@@ -56,7 +58,8 @@ SUMMARY_SUFFIX = " (Theater Heidelberg)"
 DEFAULT_MINUTES = 120  # when neither the listing nor the production page says how long it lasts
 REMINDERS = [{"method": "popup", "minutes": 1440}, {"method": "popup", "minutes": 60}]  # silent, no alarms
 INVITE = [{"email": "friend@example.com", "displayName": "Friend"}]  # guests of NEW entries
-WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]  # not %b: that follows the locale
 THEATER_ADDRESS = "Theater Heidelberg, Theaterstraße 4, 69117 Heidelberg"
 KNOWN_LOCATIONS = {
     "Zwinger, Bühne 1": "Zwinger, Bühne 1, " + THEATER_ADDRESS,
@@ -158,7 +161,7 @@ class Item:
     genre: str
     festival: str
     info: str
-    remark: str  # about tickets, e.g. "Kartenverkauf startet später"
+    remark: str  # about tickets, e.g. "Ticket sales start later"
     ticket_url: str
     premiere: bool
     cancelled: bool
@@ -179,7 +182,7 @@ class Item:
 
 
 TIME_RANGE = re.compile(r"(\d{1,2}):(\d{2})(?:\s*[–—-]\s*(\d{1,2}):(\d{2}))?")
-CANCELLED = re.compile(r"entfällt|abgesagt|fällt aus", re.IGNORECASE)
+CANCELLED = re.compile(r"\bcancell?ed\b|entfällt|abgesagt", re.IGNORECASE)
 
 
 def normalize_title(title: str) -> str:
@@ -190,10 +193,25 @@ def ticket_remark(box: Node | None) -> str:
     if box is None:
         return ""
     text = box.text(skip=lambda n: n.tag == "a" and "button--ticket" in n.classes)
-    if re.search(r"vorverkauf", text, re.IGNORECASE):
-        since = re.search(r"VORVERKAUF AB ([\d.]+\d)", text, re.IGNORECASE)
-        return "Kartenverkauf startet später" + (f" (ab {since.group(1)})" if since else "")
+    if re.search(r"at a later date|vorverkauf", text, re.IGNORECASE):
+        since = re.search(r"on sale from ([\d.]*\d)", text, re.IGNORECASE)
+        return "Ticket sales start later" + (f" (from {since.group(1)}.)" if since else "")
     return text
+
+
+def info_lines(box: Node | None) -> str:
+    """The notes under the time. The site nests <p> in <p>, so only the innermost ones are read, each once."""
+    if box is None:
+        return ""
+    lines = []
+    for p in box.find_all("p"):
+        if not p.find("p") and p.text() and p.text() not in lines:
+            lines.append(p.text())
+    return " · ".join(lines)
+
+
+def readable_genre(label: str) -> str:
+    return label.capitalize() if label.isupper() else label
 
 
 def parse_item(node: Node, day: date) -> Item:
@@ -216,9 +234,9 @@ def parse_item(node: Node, day: date) -> Item:
         title=title,
         href=title_link.attrs["href"],
         subtitle=(node.find(cls="calendar-item__subtitle") or Node("x", {})).text(),
-        genre=next((h.capitalize() for h in highlights if re.search(r"\(\d+\+\)", h)), ""),
+        genre=next((readable_genre(h) for h in highlights if re.search(r"\(\d+\+\)", h)), ""),
         festival=(node.find(cls="calendar-item__festival") or Node("x", {})).text().title(),
-        info=" · ".join(p.text() for p in info_box.find_all("p") if p.text()) if info_box else "",
+        info=info_lines(info_box),
         remark=ticket_remark(node.find(cls="activity-ticket")),
         ticket_url=ticket_link.attrs.get("href", "") if ticket_link else "",
         premiere="calendar-item--premiere" in node.classes or any(h.upper() == "PREMIERE" for h in highlights),
@@ -244,8 +262,8 @@ def parse_program_page(html_text: str) -> tuple[list[str], int | None]:
                  if m.attrs.get("property") == "og:description"), "")
     if not paragraphs and meta:  # fallback: the tail of the (shortened) page description
         paragraphs = [clean(meta.split(" // ")[-1])]
-    hours = re.search(r"(\d+)\s*Std\.(?:\s*(\d+)\s*Min\.)?", meta)
-    minutes = re.search(r"(\d+)\s*Min\.", meta)
+    hours = re.search(r"(\d+)\s*(?:hrs?|Std)\.(?:\s*(\d+)\s*(?:mins?|Min)\.)?", meta)
+    minutes = re.search(r"(\d+)\s*(?:mins?|Min)\.", meta)
     if hours:
         duration = int(hours.group(1)) * 60 + int(hours.group(2) or 0)
     else:
@@ -295,7 +313,7 @@ def location_of(stage: str) -> str:
 
 
 def date_line(item: Item) -> str:
-    text = f"{WEEKDAYS[item.day.weekday()]} {item.day:%d.%m.%Y}, {item.start:%H:%M}"
+    text = f"{WEEKDAYS[item.day.weekday()]} {item.day.day} {MONTHS[item.day.month - 1]} {item.day.year}, {item.start:%H:%M}"
     if item.end:
         text += f"–{item.end:%H:%M}"
     notes = ["Premiere" if item.premiere else "", item.info, item.remark]
@@ -316,12 +334,12 @@ def build_description(prod: Production, paragraphs: list[str] | None, anchor: da
     if paragraphs:
         lines += ["", "\n\n".join(paragraphs)]
     if here:
-        lines += ["", "Dieser Termin: " + date_line(here)]
+        lines += ["", "This date: " + date_line(here)]
     if others:
-        lines += ["", "Weitere Termine:"] + [date_line(i) for i in others]
-    lines += ["", "Programm: " + prod.url]
+        lines += ["", "Other dates:"] + [date_line(i) for i in others]
+    lines += ["", "Production page: " + prod.url]
     if here and here.ticket_url:
-        lines.append("Karten für diesen Termin: " + here.ticket_url)
+        lines.append("Tickets for this date: " + here.ticket_url)
     return "\n".join(lines)
 
 
@@ -353,15 +371,29 @@ def private_of(event: dict) -> dict:
     return (event.get("extendedProperties") or {}).get("private") or {}
 
 
-def find_adoptable(prod: Production, events: list[dict], claimed: set[str]) -> dict | None:
-    """An entry made earlier without this script: its description carries the production link."""
+def find_adoptable(prod: Production, events: list[dict], claimed: set[str], prods: list[Production]) -> dict | None:
+    """An entry made earlier without this script: its description carries the production link.
+
+    The old entries have German titles ("Hausmarke Tanz", the English page says "In-House Dance"), so the
+    title only decides when one production page has several events ("Hausmarke Tanz – Sneak Preview"):
+    an equal title wins, otherwise the entry goes to the main event, the one with the shortest title."""
+    siblings = [p for p in prods if p.pid == prod.pid]
+    main = min(siblings, key=lambda p: len(p.title)) if siblings else prod
+    candidates = []
     for event in events:
         if event["id"] in claimed or private_of(event).get("theaterKey") or event.get("status") == "cancelled":
             continue
         linked = re.search(r"/programm/(\d+)", event.get("description") or "")
-        name = normalize_title((event.get("summary") or "").split(SUMMARY_SUFFIX)[0])
-        if linked and linked.group(1) == prod.pid and name == normalize_title(prod.title):
+        if linked and linked.group(1) == prod.pid:
+            candidates.append(event)
+    titles = {normalize_title(p.title) for p in siblings}
+    for event in candidates:
+        if normalize_title((event.get("summary") or "").split(SUMMARY_SUFFIX)[0]) == normalize_title(prod.title):
             return event
+    if prod is main:
+        for event in candidates:
+            if normalize_title((event.get("summary") or "").split(SUMMARY_SUFFIX)[0]) not in titles:
+                return event
     return None
 
 
@@ -390,7 +422,7 @@ def reconcile(prods, pages, cal, state, now, log):
         event = event or by_key.get(prod.key)
         adopted = False
         if event is None:
-            event = find_adoptable(prod, known, claimed)
+            event = find_adoptable(prod, known, claimed, prods)
             adopted = event is not None
         if event:
             claimed.add(event["id"])
@@ -399,10 +431,11 @@ def reconcile(prods, pages, cal, state, now, log):
         start, end = slot_of(prod, minutes)
         slot = f"{start:%Y-%m-%dT%H:%M}/{end:%Y-%m-%dT%H:%M}"
 
+        summary = prod.title + SUMMARY_SUFFIX + (" – Premiere" if prod.items[0].premiere else "")
         if event is None:
             description = build_description(prod, paragraphs, start)
             created = cal.insert_event({
-                "summary": prod.title + SUMMARY_SUFFIX + (" – Premiere" if prod.items[0].premiere else ""),
+                "summary": summary,
                 "location": location_of(prod.items[0].stage),
                 "description": description,
                 "start": {"dateTime": start.isoformat(), "timeZone": TIMEZONE_NAME},
@@ -444,6 +477,9 @@ def reconcile(prods, pages, cal, state, now, log):
                 notes.append("description updated")
 
         if adopted:
+            if (event.get("summary") or "") != summary:
+                patch["summary"] = summary
+                notes.append("title now in English")
             patch["extendedProperties"] = {"private": {"theaterKey": prod.key, "theaterSync": "1"}}
         if patch:
             cal.patch_event(event["id"], patch)
