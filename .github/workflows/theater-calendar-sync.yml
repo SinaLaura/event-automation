@@ -1,0 +1,57 @@
+# Every Monday, read the Theater Heidelberg programme "for an international audience" and keep my Google Calendar in sync:
+# new productions are added (and the guests in INVITE_EMAILS are invited), entries I already have get new or changed dates.
+# You can also start it by hand on GitHub: Actions -> Theater calendar sync -> Run workflow
+# (by hand it only reports what it would do, unless you untick "Only report")
+name: Theater calendar sync
+
+on:
+  schedule:
+    - cron: "40 5 * * 1" # every Monday at 5:40 UTC (6:40 or 7:40 in Heidelberg)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would change"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency: theater-calendar-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Google libraries
+        run: pip install google-auth requests
+
+      - name: Check the script still understands the website pages
+        run: python3 -m unittest discover -s theater-calendar-sync/tests
+
+      - name: Sync the calendar
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_CALENDAR_ID: ${{ secrets.GOOGLE_CALENDAR_ID }}
+          INVITE_EMAILS: ${{ secrets.INVITE_EMAILS }}
+        run: python3 theater-calendar-sync/sync_theater.py ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Remember what was synced
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Nothing to save"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add theater-calendar-sync/state.json
+          git commit -m "Remember synced theater productions"
+          git push
