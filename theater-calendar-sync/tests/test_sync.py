@@ -1,11 +1,13 @@
 """Run with:  python3 -m unittest discover -s theater-calendar-sync/tests"""
 
 import copy
+import os
 import sys
 import unittest
 from dataclasses import replace
 from datetime import date, datetime, time
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -154,12 +156,13 @@ class DescriptionTest(unittest.TestCase):
 class ReconcileTest(unittest.TestCase):
     def test_adds_new_productions_with_guest_and_silent_reminders(self):
         cal = FakeCalendar()
-        state, _ = run(cal)
+        with mock.patch.dict(os.environ, {"INVITE_EMAILS": "friend@example.com, other@example.com"}):
+            state, _ = run(cal)
         self.assertEqual(len(cal.inserted), 8)
         orlando = next(e for e in cal.inserted if e["summary"].startswith("Orlando"))
         self.assertEqual(orlando["start"]["dateTime"], "2026-12-04T19:30:00")
         self.assertEqual(orlando["end"]["dateTime"], "2026-12-04T21:00:00")
-        self.assertEqual([a["email"] for a in orlando["attendees"]], ["friend@example.com"])
+        self.assertEqual([a["email"] for a in orlando["attendees"]], ["friend@example.com", "other@example.com"])
         self.assertEqual(orlando["reminders"]["overrides"], sync.REMINDERS)
         self.assertIn("Inspired by Virginia Woolf", orlando["description"])
         schubert = next(e for e in cal.inserted if e["summary"].startswith("Mr. Schubert"))
@@ -168,6 +171,12 @@ class ReconcileTest(unittest.TestCase):
         sneak = next(e for e in cal.inserted if "Sneak Preview" in e["summary"])
         self.assertIn("Karlstorbahnhof", sneak["location"])
         self.assertEqual(len(state["productions"]), 8)
+
+    def test_no_guests_without_the_secret(self):
+        cal = FakeCalendar()
+        with mock.patch.dict(os.environ, {"INVITE_EMAILS": ""}):
+            run(cal)
+        self.assertFalse(any("attendees" in e for e in cal.inserted))
 
     def test_second_run_changes_nothing(self):
         cal = FakeCalendar()

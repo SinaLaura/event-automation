@@ -24,7 +24,7 @@ No secrets needed. Test run: `python3 sweet-home-event-post-reminder/check_sweet
 
 ## Theater calendar sync
 
-Every Monday a GitHub Action reads the [Theater Heidelberg calendar](https://www.theaterheidelberg.de/en/kalender?f[]=24036) filtered to "For an international audience" and keeps my Google Calendar in sync. Each production gets one entry on its first date. The description has the play's description, all further dates and the link to the production page. New productions are added and a friend is invited. Entries I already have are updated when dates are added, moved or cancelled. Everything is read from the English version of the site, so titles and descriptions are in English.
+Every Monday a GitHub Action reads the [Theater Heidelberg calendar](https://www.theaterheidelberg.de/en/kalender?f[]=24036) filtered to "For an international audience" and keeps my Google Calendar in sync. Each production gets one entry on its first date. The description has the play's description, all further dates and the link to the production page. New productions are added and a friend is invited (the guest addresses are kept in a secret, not in the code). Entries I already have are updated when dates are added, moved or cancelled. Everything is read from the English version of the site, so titles and descriptions are in English.
 
 It never deletes anything. If I delete an entry myself, it is not added again. A production that should never be added is set to `"dismissed": true` in `theater-calendar-sync/state.json` (Europera 5 is, at the start). Entries made by an earlier import are recognised by the production link in their description; on that first take-over only the title (now English) and the description change. The old entries have German titles, so they are matched by the production link.
 
@@ -38,7 +38,7 @@ The Action edits the calendar as me, because only that way it can invite guests.
 2. Under **APIs & Services → OAuth consent screen**: user type *External*, add my Google account as a test user, then press **Publish app**. If it stays in "Testing", the access expires after 7 days. Google then warns that the app is unverified; for my own use that is fine.
 3. Under **Credentials** create an **OAuth client ID** of type *Desktop app* and download the JSON file.
 4. On my computer: `pip install google-auth-oauthlib`, then `python theater-calendar-sync/authorize_google.py client_secret.json`. It opens a browser and prints three values.
-5. Add these repository secrets (Settings → Secrets and variables → Actions): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` and `GOOGLE_CALENDAR_ID` (my Gmail address).
+5. Add these repository secrets (Settings → Secrets and variables → Actions): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` and `GOOGLE_CALENDAR_ID` (my Gmail address). Optional: `INVITE_EMAILS`, the guests of new entries, comma separated.
 6. Start **Actions → Theater calendar sync → Run workflow**. By hand it only reports what it would do (see the run's summary). Run it again with "Only report" unticked to really change the calendar.
 
 Test run on my computer without changing anything: `python3 theater-calendar-sync/sync_theater.py --dry-run`. Without the secrets it pretends the calendar is empty. Tests: `python3 -m unittest discover -s theater-calendar-sync/tests`.

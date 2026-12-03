@@ -1,5 +1,5 @@
 # Every Monday, read the Theater Heidelberg programme "for an international audience" and keep my Google Calendar in sync:
-# new productions are added (and a friend is invited), entries I already have get new or changed dates.
+# new productions are added (and the guests in INVITE_EMAILS are invited), entries I already have get new or changed dates.
 # You can also start it by hand on GitHub: Actions -> Theater calendar sync -> Run workflow
 # (by hand it only reports what it would do, unless you untick "Only report")
 name: Theater calendar sync
@@ -41,6 +41,7 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           GOOGLE_CALENDAR_ID: ${{ secrets.GOOGLE_CALENDAR_ID }}
+          INVITE_EMAILS: ${{ secrets.INVITE_EMAILS }}
         run: python3 theater-calendar-sync/sync_theater.py ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Remember what was synced

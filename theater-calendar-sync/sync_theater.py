@@ -18,13 +18,15 @@ Everything is read from the English version of the website, so titles and descri
 
 What it remembers is kept in state.json next to this script.
 
-New entries invite the people in INVITE (the invitation mail is sent when the entry is created).
+New entries invite the guests in the INVITE_EMAILS secret (the invitation mail is sent when the entry is created).
 Entries that already exist keep their guests: nobody is added to them later.
 
 Needs these environment variables (repository secrets) to write to your Google Calendar as yourself.
 Run authorize_google.py once to get them (see README):
   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN
   GOOGLE_CALENDAR_ID           the calendar to write to, e.g. your Gmail address
+Optional:
+  INVITE_EMAILS                guests of new entries, comma separated (kept as a secret so no address is in the code)
 
 Try it without changing anything:  python3 sync_theater.py --dry-run
 Offline, with saved pages:         python3 sync_theater.py --dry-run --listing-file listing.html --program-dir pages/
@@ -57,7 +59,6 @@ TIMEZONE_NAME = "Europe/Berlin"
 SUMMARY_SUFFIX = " (Theater Heidelberg)"
 DEFAULT_MINUTES = 120  # when neither the listing nor the production page says how long it lasts
 REMINDERS = [{"method": "popup", "minutes": 1440}, {"method": "popup", "minutes": 60}]  # silent, no alarms
-INVITE = [{"email": "friend@example.com", "displayName": "Friend"}]  # guests of NEW entries
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]  # not %b: that follows the locale
 THEATER_ADDRESS = "Theater Heidelberg, Theaterstraße 4, 69117 Heidelberg"
@@ -367,6 +368,11 @@ def local_time(stamp: dict) -> datetime | None:
     return moment.astimezone(TIMEZONE).replace(tzinfo=None) if moment.tzinfo else moment
 
 
+def invitees() -> list[dict]:
+    """Guests of NEW entries, from the INVITE_EMAILS secret (comma separated)."""
+    return [{"email": e.strip()} for e in os.environ.get("INVITE_EMAILS", "").split(",") if e.strip()]
+
+
 def private_of(event: dict) -> dict:
     return (event.get("extendedProperties") or {}).get("private") or {}
 
@@ -441,8 +447,8 @@ def reconcile(prods, pages, cal, state, now, log):
                 "start": {"dateTime": start.isoformat(), "timeZone": TIMEZONE_NAME},
                 "end": {"dateTime": end.isoformat(), "timeZone": TIMEZONE_NAME},
                 "reminders": {"useDefault": False, "overrides": REMINDERS},
-                "attendees": INVITE,
                 "extendedProperties": {"private": {"theaterKey": prod.key, "theaterSync": "1"}},
+                **({"attendees": guests} if (guests := invitees()) else {}),
             })
             records[prod.key] = {"event_id": created["id"], "slot": slot, "desc_hash": digest(description)}
             log(f"+ added: {label}, {len(prod.items)} date(s)")
@@ -576,9 +582,9 @@ class DryRunCalendar:
 
     def insert_event(self, body):
         self.count += 1
-        guests = ", ".join(a["email"] for a in body.get("attendees", []))
+        guests = len(body.get("attendees", []))  # only the number: the run's log must not show addresses
         self.log(f"  (dry run) would create '{body['summary']}' at {body['start']['dateTime']}"
-                 + (f" and invite {guests}" if guests else ""))
+                 + (f" and invite {guests} guest(s)" if guests else ""))
         return {"id": f"dry-run-{self.count}"}
 
     def patch_event(self, event_id, body):
