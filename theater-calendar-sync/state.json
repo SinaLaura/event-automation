@@ -2,6 +2,51 @@
   "productions": {
     "22140|Europera 5": {
       "dismissed": true
+    },
+    "22184|Innocence": {
+      "desc_hash": "9485db88a0b4",
+      "event_id": "_ehk6aobkclp2qq345lkmsrjfcdimsor581m6ipj5",
+      "slot": "2027-02-27T19:30/2027-02-27T21:30"
+    },
+    "22194|The Rake's Progress": {
+      "desc_hash": "6c2ed303e7da",
+      "event_id": "_ehk6aobkclp2qq345lp62qr5ecmn0sjfctp6asrj81m6ipj5",
+      "slot": "2027-04-16T19:30/2027-04-16T21:30"
+    },
+    "22223|Orlando": {
+      "desc_hash": "34eef11b1262",
+      "event_id": "_ehk6aobkclp2qq345lnn4r31dpi6ug3cd5j6a",
+      "slot": "2026-12-04T19:30/2026-12-04T21:00"
+    },
+    "22253|Mr. Schubert … a Winter's Journey": {
+      "desc_hash": "cd381cdcefa5",
+      "event_id": "_ehk6aobkclp2qq345lrmirjkclp74pb9edik0r39cpig",
+      "slot": "2027-01-29T19:30/2027-01-29T20:30"
+    },
+    "22255|Fibonacci": {
+      "desc_hash": "e8913fdaa033",
+      "event_id": "_ehk6aobkclp2qq345lj6iojfdpgm6or981m6ipj5",
+      "slot": "2027-06-05T19:30/2027-06-05T21:30"
+    },
+    "22256|Hausmarke Tanz – Sneak Preview": {
+      "desc_hash": "b51d15897b6b",
+      "event_id": "o23q1m30q00o1914jjb6e7hv70",
+      "slot": "2027-02-04T18:00/2027-02-04T19:30"
+    },
+    "22256|In-House Dance": {
+      "desc_hash": "c041e0510af6",
+      "event_id": "_ehk6aobkclp2qq345lk62tbjdlgn4qr55lq62rjq81m6ipj5",
+      "slot": "2027-02-19T20:00/2027-02-19T22:00"
+    },
+    "22283|Romeo and Juliet": {
+      "desc_hash": "ad73b20f1dcc",
+      "event_id": "79ipfn1i4hesn3i28ok4b1r8n4",
+      "slot": "2026-12-15T19:30/2026-12-15T22:25"
+    },
+    "22287|Babel": {
+      "desc_hash": "426f4e808887",
+      "event_id": "oqe0a97s60jd6vbkqitq5qd104",
+      "slot": "2026-12-11T19:30/2026-12-11T21:15"
     }
   }
 }
