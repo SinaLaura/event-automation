@@ -41,4 +41,4 @@ The Action edits the calendar as me, because only that way it can invite guests.
 5. Add these repository secrets (Settings → Secrets and variables → Actions): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` and `GOOGLE_CALENDAR_ID` (my Gmail address). Optional: `INVITE_EMAILS`, the guests of new entries, comma separated.
 6. Start **Actions → Theater calendar sync → Run workflow**. By hand it only reports what it would do (see the run's summary). Run it again with "Only report" unticked to really change the calendar.
 
-Test run on my computer without changing anything: `python3 theater-calendar-sync/sync_theater.py --dry-run`. Without the secrets it pretends the calendar is empty. Tests: `python3 -m unittest discover -s theater-calendar-sync/tests`.
+Test run on my computer without changing anything: `python3 theater-calendar-sync/sync_theater.py --dry-run`. Without the secrets it pretends the calendar is empty. Tests: `python3 -m unittest discover -s theater-calendar-sync/tests`. They also run on GitHub for every pull request and every push to `main` (workflow "Tests"), together with a check that all scripts compile.
