@@ -3,6 +3,7 @@
 # new productions are added (and the guests in INVITE_EMAILS are invited), entries I already have get new or changed dates.
 # You can also start it by hand on GitHub: Actions -> Theater calendar sync -> Run workflow
 # (by hand it only reports what it would do, unless you untick "Only report")
+# If any step fails, I get an email with the link to the log.
 name: Theater calendar sync
 
 on:
@@ -14,6 +15,10 @@ on:
         description: "Only report what would change"
         type: boolean
         default: true
+      test_alert:
+        description: "Fail on purpose, to check that the failure email arrives (syncs nothing)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -25,6 +30,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+
+      - name: Fail on purpose (alert test)
+        if: inputs.test_alert
+        run: |
+          echo "Started with 'test_alert': stopping here so the failure email is sent. Nothing is synced."
+          exit 1
 
       - uses: actions/setup-python@v7
         with:
@@ -56,3 +67,11 @@ jobs:
           git add theater-calendar-sync/state.json
           git commit -m "Remember synced theater productions"
           git push
+
+      - name: Email me that the run failed
+        if: failure() # only when an earlier step failed
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: python3 .github/scripts/mail_failure.py
