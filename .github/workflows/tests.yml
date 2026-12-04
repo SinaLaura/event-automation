@@ -25,7 +25,10 @@ jobs:
           python-version: "3.12"
 
       - name: All scripts compile
-        run: python3 -m py_compile theater-calendar-sync/*.py bennygo-event-reminder/*.py sweet-home-event-post-reminder/*.py
+        run: python3 -m py_compile theater-calendar-sync/*.py bennygo-event-reminder/*.py sweet-home-event-post-reminder/*.py .github/scripts/*.py
 
       - name: Theater sync tests (deprecation warnings count as errors)
         run: python3 -W error::DeprecationWarning -m unittest discover -s theater-calendar-sync/tests -v
+
+      - name: Failure alert tests
+        run: python3 -W error::DeprecationWarning -m unittest discover -s .github/scripts -v
