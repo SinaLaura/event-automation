@@ -30,6 +30,8 @@ It never deletes anything. If I delete an entry myself, it is not added again. I
 
 What it remembers is kept in `theater-calendar-sync/state.json`.
 
+If a run fails (for example because the theater changed its website and the script stopped on purpose), a last step emails me the link to the log (`.github/scripts/mail_failure.py`, using the same mail secrets as BennyGo). To check that the email arrives, start the workflow by hand with "test_alert" ticked: it fails on purpose and syncs nothing.
+
 ### Setting up Google access (once)
 
 The Action edits the calendar as me, because only that way it can invite guests.
