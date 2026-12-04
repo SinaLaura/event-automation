@@ -1,4 +1,4 @@
-# personal-scripts
+# event-automation
 
 Three small scripts that automate events I care about. Each one runs on a schedule as a GitHub Action, reads a public website, and does something only when it needs to: it updates a calendar, sends an email, or opens an issue. Each script keeps what it remembers in a JSON file inside this repo. The Action commits that file back after each run, so no server or database is needed.
 
