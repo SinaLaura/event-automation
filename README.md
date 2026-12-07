@@ -1,5 +1,7 @@
 # event-automation
 
+> This is a public copy of my private `personal-scripts` repository, made in December 2026 for a job application. The history was rewritten for the copy, so the commits here don't show how the code developed over time. Personal details (calendar, guest addresses, mail settings) are kept in repository secrets, not in the code. The scheduled Actions run from the private original; this copy is a snapshot.
+
 Three small scripts that automate events I care about. Each one runs on a schedule as a GitHub Action, reads a public website, and does something only when it needs to: it updates a calendar, sends an email, or opens an issue. Each script keeps what it remembers in a JSON file inside this repo. The Action commits that file back after each run, so no server or database is needed.
 
 | Script | Runs | What it does |
